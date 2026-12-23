@@ -102,6 +102,21 @@ paths:
                     type: string
                   delivery_duplicate:
                     type: boolean
+                  enrichment_attempts:
+                    type: integer
+                    description: New items sent to the AI provider for scoring in this run.
+                  enrichment_failures:
+                    type: integer
+                    description: Attempts that failed. Failed items are retried by the next run while their source still lists them.
+                  enrichment_error:
+                    type: string
+                    description: Short reason for the most recent scoring failure. Omitted when none failed.
+                    example: "invalid x-api-key (HTTP 401)"
+                  failed_collectors:
+                    type: array
+                    description: Collectors whose source could not be read in this run. Omitted when all were read.
+                    items:
+                      type: string
         '401':
           description: Unauthorized
         '500':

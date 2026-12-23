@@ -27,6 +27,7 @@ type Enricher struct {
 	leadStore               storage.LeadStore
 	ai                      EnricherAI
 	scorer                  *Scorer
+	report                  RunReport // problems seen by the current Run
 	ollamaExtractor         *Extractor
 	ollamaScorer            *OllamaScorer
 	ollamaExtractionEnabled bool
@@ -91,6 +92,7 @@ func normalizeRawProject(p collector.RawProject) collector.RawProject {
 // single bad record does not abort the entire run.
 func (e *Enricher) Run(ctx context.Context) (int, error) {
 	var newLeads int
+	e.report = RunReport{}
 
 	for _, c := range e.collectors {
 		n, err := e.runCollector(ctx, c)
@@ -115,11 +117,12 @@ func (e *Enricher) runCollector(ctx context.Context, c collector.Collector) (int
 		var driftErr *collector.SourceDriftError
 		if errors.As(err, &driftErr) {
 			l.Warn("collector source URL drifted — update or disable this collector",
-				"url", driftErr.URL, "status_code", driftErr.StatusCode, "source_drift", true)
+				"url", driftErr.URL, "status_code", driftErr.StatusCode, "reason", driftErr.Reason, "source_drift", true)
 		} else {
 			l.Error("collection failed", "error", err)
 			sentry.CaptureException(err)
 		}
+		e.report.FailedCollectors = append(e.report.FailedCollectors, c.Name())
 		return 0, nil
 	}
 
@@ -129,7 +132,7 @@ func (e *Enricher) runCollector(ctx context.Context, c collector.Collector) (int
 
 	var newLeads int
 	for _, p := range projects {
-		inserted, err := e.processProjectWithOptions(ctx, normalizeRawProject(p), processProjectOptions{})
+		inserted, err := e.processProjectWithOptions(ctx, normalizeRawProject(p), processProjectOptions{report: &e.report})
 		if err != nil {
 			return newLeads, fmt.Errorf("enricher: %s: %w", c.Name(), err)
 		}
@@ -152,6 +155,7 @@ func (e *Enricher) processProject(ctx context.Context, p collector.RawProject) (
 
 type processProjectOptions struct {
 	failOnEnrichmentError bool
+	report                *RunReport // counts AI attempts and failures when set
 }
 
 func (e *Enricher) processProjectWithOptions(ctx context.Context, p collector.RawProject, opts processProjectOptions) (bool, error) {
@@ -254,8 +258,10 @@ func (e *Enricher) processProjectWithOptions(ctx context.Context, p collector.Ra
 	}
 
 	// 2. AI enrichment
+	opts.report.recordAttempt()
 	enriched, err := e.ai.Enrich(ctx, p)
 	if err != nil {
+		opts.report.recordFailure(err)
 		// Log and skip — don't fail the run over a single API error. The hash
 		// is not marked seen, so the next run retries this project.
 		l.Error("enrichment failed", "title", p.Title, "error", err)

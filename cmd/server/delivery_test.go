@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alvindcastro/groupscout/internal/enrichment"
 	"github.com/alvindcastro/groupscout/internal/storage"
 )
 
@@ -50,7 +51,7 @@ func TestDeliverGuaranteedLeads_SendsAllCandidates(t *testing.T) {
 	delivery, deliveredLeads, err := deliverGuaranteedLeads(ctx, leadStore, deliveryStore, notifier, nil, nil, PipelineRunOptions{
 		IdempotencyKey: "lead-cadence:2026-05-27:wednesday",
 		ScheduleKey:    "lead-cadence:2026-05-27:wednesday",
-	})
+	}, enrichment.RunReport{})
 	if err != nil {
 		t.Fatalf("deliverGuaranteedLeads: %v", err)
 	}
@@ -97,7 +98,7 @@ func TestDeliverGuaranteedLeads_SendsAllCandidates(t *testing.T) {
 	next, _, err := deliverGuaranteedLeads(ctx, leadStore, deliveryStore, &captureNotifier{}, nil, nil, PipelineRunOptions{
 		IdempotencyKey: "lead-cadence:2026-05-28:thursday",
 		ScheduleKey:    "lead-cadence:2026-05-28:thursday",
-	})
+	}, enrichment.RunReport{})
 	if err != nil {
 		t.Fatalf("second deliverGuaranteedLeads: %v", err)
 	}
@@ -115,7 +116,7 @@ func TestDeliverGuaranteedLead_RecordsNoEligibleLead(t *testing.T) {
 	delivery, _, err := deliverGuaranteedLeads(ctx, leadStore, deliveryStore, &captureNotifier{}, nil, nil, PipelineRunOptions{
 		IdempotencyKey: "lead-cadence:2026-05-27:wednesday",
 		ScheduleKey:    "lead-cadence:2026-05-27:wednesday",
-	})
+	}, enrichment.RunReport{})
 	if err != nil {
 		t.Fatalf("deliverGuaranteedLeads: %v", err)
 	}
