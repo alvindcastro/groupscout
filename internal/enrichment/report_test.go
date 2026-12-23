@@ -12,14 +12,14 @@ import (
 	"github.com/alvindcastro/groupscout/internal/storage"
 )
 
-type stubCollector struct {
+type reportCollector struct {
 	name     string
 	projects []collector.RawProject
 	err      error
 }
 
-func (c stubCollector) Name() string { return c.name }
-func (c stubCollector) Collect(context.Context) ([]collector.RawProject, error) {
+func (c reportCollector) Name() string { return c.name }
+func (c reportCollector) Collect(context.Context) ([]collector.RawProject, error) {
 	return c.projects, c.err
 }
 
@@ -32,8 +32,8 @@ func TestEnricher_Run_ReportsFailures(t *testing.T) {
 
 	e := NewEnricher(
 		[]collector.Collector{
-			stubCollector{name: "vcc_events", err: &collector.SourceDriftError{URL: "https://example.com", Reason: "no event cards found"}},
-			stubCollector{name: "news", projects: []collector.RawProject{
+			reportCollector{name: "vcc_events", err: &collector.SourceDriftError{URL: "https://example.com", Reason: "no event cards found"}},
+			reportCollector{name: "news", projects: []collector.RawProject{
 				project("Richmond bridge"), project("Richmond warehouse"), project("Networking mixer"), project("Richmond tunnel"),
 			}},
 		},
