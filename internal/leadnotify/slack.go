@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/alvindcastro/groupscout/internal/storage"
@@ -41,7 +42,20 @@ func (s *SlackNotifier) Send(ctx context.Context, leads []storage.Lead) error {
 		return nil
 	}
 
-	payload := s.buildMessage(leads)
+	return s.post(ctx, s.buildMessage(leads))
+}
+
+var slackEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+
+// SendNotice posts a short plain-text status message, such as a run's problems.
+func (s *SlackNotifier) SendNotice(ctx context.Context, text string) error {
+	if text == "" {
+		return nil
+	}
+	return s.post(ctx, map[string]any{"text": slackEscaper.Replace(text)})
+}
+
+func (s *SlackNotifier) post(ctx context.Context, payload map[string]any) error {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return fmt.Errorf("slack: marshal payload: %w", err)
