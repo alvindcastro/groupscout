@@ -6,15 +6,20 @@ import (
 	"time"
 )
 
-// SourceDriftError is returned by a Collector when the source URL returns an HTTP
-// error that indicates the page structure or URL has changed (e.g. 404, 410).
+// SourceDriftError is returned by a Collector when its source has moved or been
+// redesigned: an HTTP error such as 404 or 410, or a page that loads but no
+// longer contains what the collector looks for (Reason says what is missing).
 // Callers can use errors.As to distinguish drift from transient network failures.
 type SourceDriftError struct {
 	URL        string
 	StatusCode int
+	Reason     string
 }
 
 func (e *SourceDriftError) Error() string {
+	if e.Reason != "" {
+		return fmt.Sprintf("collector source drifted (%s): %s", e.Reason, e.URL)
+	}
 	return fmt.Sprintf("collector source URL drifted (HTTP %d): %s", e.StatusCode, e.URL)
 }
 

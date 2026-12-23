@@ -36,6 +36,11 @@ type PipelineRunResult struct {
 	IdempotencyKey    string   `json:"idempotency_key,omitempty"`
 	ScheduleKey       string   `json:"schedule_key,omitempty"`
 	DeliveryDuplicate bool     `json:"delivery_duplicate,omitempty"`
+
+	EnrichmentAttempts int      `json:"enrichment_attempts"`
+	EnrichmentFailures int      `json:"enrichment_failures"`
+	EnrichmentError    string   `json:"enrichment_error,omitempty"`
+	FailedCollectors   []string `json:"failed_collectors,omitempty"`
 }
 
 func runPipeline(ctx context.Context, cfg *config.Config, db *sql.DB, opts PipelineRunOptions) (PipelineRunResult, error) {
@@ -93,8 +98,16 @@ func runPipeline(ctx context.Context, cfg *config.Config, db *sql.DB, opts Pipel
 	l.Info("enrichment complete", "new_leads", n)
 	result.NewLeads = n
 
+	report := e.Report()
+	result.EnrichmentAttempts = report.EnrichmentAttempts
+	result.EnrichmentFailures = report.EnrichmentFailures
+	result.FailedCollectors = report.FailedCollectors
+	if report.EnrichmentFailures > 0 {
+		result.EnrichmentError = failureReason(report.LastEnrichmentError)
+	}
+
 	if opts.GuaranteeOneLead {
-		delivery, deliveredLeads, err := deliverGuaranteedLeads(ctx, leadStore, deliveryStore, newSlackNotifier(cfg), newEmailNotifier(cfg), cfg.LeadNotifyEmails, opts)
+		delivery, deliveredLeads, err := deliverGuaranteedLeads(ctx, leadStore, deliveryStore, newSlackNotifier(cfg), newEmailNotifier(cfg), cfg.LeadNotifyEmails, opts, report)
 		if err != nil {
 			_ = deliveryStore.UpsertResult(ctx, storage.LeadDelivery{
 				IdempotencyKey: opts.IdempotencyKey,
@@ -115,7 +128,7 @@ func runPipeline(ctx context.Context, cfg *config.Config, db *sql.DB, opts Pipel
 		if delivery.Status == "sent" {
 			result.NotifiedLeads = len(deliveredLeads)
 		}
-		result.Message = cadenceMessage(delivery.Status, result.ScheduleKey, result.NotifiedLeads)
+		result.Message = runMessage(delivery.Status, result.ScheduleKey, result.NotifiedLeads, report)
 		return result, nil
 	}
 
@@ -322,7 +335,7 @@ func cadenceDayLabel(scheduleKey string) string {
 
 const maxCadenceDeliveryLeads = 100
 
-func deliverGuaranteedLeads(ctx context.Context, leadStore storage.LeadStore, deliveryStore storage.DeliveryStore, notifier leadnotify.Notifier, emailNotifier *leadnotify.EmailNotifier, recipients []string, opts PipelineRunOptions) (storage.LeadDelivery, []storage.Lead, error) {
+func deliverGuaranteedLeads(ctx context.Context, leadStore storage.LeadStore, deliveryStore storage.DeliveryStore, notifier leadnotify.Notifier, emailNotifier *leadnotify.EmailNotifier, recipients []string, opts PipelineRunOptions, report enrichment.RunReport) (storage.LeadDelivery, []storage.Lead, error) {
 	candidates, err := leadStore.ListDeliveryCandidates(ctx, maxCadenceDeliveryLeads)
 	if err != nil {
 		return storage.LeadDelivery{}, nil, fmt.Errorf("list delivery candidates: %w", err)
@@ -335,6 +348,11 @@ func deliverGuaranteedLeads(ctx context.Context, leadStore storage.LeadStore, de
 			Status:         "no_eligible_lead",
 			Result:         "no eligible new or backlog lead available",
 		}
+		subject := "GroupScout: no new leads today"
+		if problems := runProblems(report); problems != "" {
+			delivery.Result += "; " + problems
+			subject = problemSubject
+		}
 		if err := deliveryStore.UpsertResult(ctx, delivery); err != nil {
 			return delivery, nil, fmt.Errorf("record no eligible lead: %w", err)
 		}
@@ -342,8 +360,8 @@ func deliverGuaranteedLeads(ctx context.Context, leadStore storage.LeadStore, de
 		// Mirror the Slack cadence message to email so recipients stay in sync
 		// even on days with no leads. Best-effort: a failure only warns.
 		if emailNotifier != nil {
-			msg := cadenceMessage(delivery.Status, opts.ScheduleKey, 0)
-			if err := emailNotifier.SendNotice(ctx, recipients, "GroupScout: no new leads today", msg); err != nil {
+			msg := runMessage(delivery.Status, opts.ScheduleKey, 0, report)
+			if err := emailNotifier.SendNotice(ctx, recipients, subject, msg); err != nil {
 				logger.Log.Warn("failed to email no-lead notice", "error", err, "recipients", recipients)
 			} else {
 				logger.Log.Info("emailed no-lead notice", "recipients", recipients)
@@ -401,6 +419,7 @@ func deliverGuaranteedLeads(ctx context.Context, leadStore storage.LeadStore, de
 	if err := deliveryStore.UpsertResult(ctx, delivery); err != nil {
 		return delivery, candidates, fmt.Errorf("record sent delivery: %w", err)
 	}
+	sendProblemNotice(ctx, notifier, emailNotifier, recipients, opts.ScheduleKey, report)
 	return delivery, candidates, nil
 }
 
