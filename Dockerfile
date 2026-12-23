@@ -22,7 +22,7 @@ RUN go build -ldflags "-X main.version=${VERSION}" -o /groupscout ./cmd/server
 RUN go build -ldflags "-X main.version=${VERSION}" -o /alertd ./cmd/alertd
 
 # Final stage
-FROM alpine:3.24.2
+FROM alpine:3.24.4
 
 ARG VERSION=dev
 
@@ -31,7 +31,10 @@ LABEL org.opencontainers.image.title="groupscout" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${VERSION}"
 
-RUN apk add --no-cache ca-certificates poppler-utils curl jq \
+# Upgrade first: the base image can lag behind Alpine's security fixes
+# (3.24.4 still ships zlib with CVE-2026-4738).
+RUN apk upgrade --no-cache \
+    && apk add --no-cache ca-certificates poppler-utils curl jq \
     && addgroup -S -g 10001 groupscout \
     && adduser -S -D -H -u 10001 -G groupscout groupscout
 
