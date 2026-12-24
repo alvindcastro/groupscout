@@ -223,15 +223,18 @@ func toLayoutCell(b bboxBlock) layoutCell {
 	return c
 }
 
-// isHeaderCell reports whether a cell holds column header labels.
+// isHeaderCell reports whether a cell holds column header labels and nothing
+// else. Data can contain a label too: "6800 McMillan Way - Change of Contractor".
 func isHeaderCell(c layoutCell) bool {
-	upper := strings.ToUpper(strings.ReplaceAll(c.text, " ", "_"))
+	rest := strings.ToUpper(strings.ReplaceAll(c.text, " ", "_"))
+	found := false
 	for _, h := range layoutHeaders {
-		if strings.Contains(upper, h) {
-			return true
+		if strings.Contains(rest, h) {
+			found = true
+			rest = strings.ReplaceAll(rest, h, "")
 		}
 	}
-	return false
+	return found && strings.Trim(rest, "_") == ""
 }
 
 // nearestRow returns the row whose folder-number cell is vertically closest to
@@ -270,7 +273,16 @@ func textColumn(row *layoutRow, c layoutCell) string {
 	name, okName := a["FOLDER_NAME"]
 	applicant, okApplicant := a["APPLICANT"]
 	contractor, okContractor := a["CONTRACTOR"]
-	if !okName || !okApplicant || !okContractor || c.xMin < name-20 {
+	if !okName || !okApplicant || !okContractor {
+		return ""
+	}
+	// Address cells start left of their centred header, by more than 20pt in some
+	// reports, so the column begins halfway from the value header.
+	nameStart := name - 40
+	if value, ok := a["CONSTR_VALUE"]; ok {
+		nameStart = (value + name) / 2
+	}
+	if c.xMin < nameStart {
 		return ""
 	}
 	switch {
