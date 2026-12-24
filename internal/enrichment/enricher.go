@@ -113,6 +113,12 @@ func (e *Enricher) runCollector(ctx context.Context, c collector.Collector) (int
 		l.Info("starting collection...")
 	}
 	projects, err := c.Collect(ctx)
+	var partial *collector.PartialError
+	if errors.As(err, &partial) {
+		l.Warn("source only partly read", "unread", partial.Summary(), "error", partial.Err)
+		e.report.FailedCollectors = append(e.report.FailedCollectors, fmt.Sprintf("%s (%s)", c.Name(), partial.Summary()))
+		err = nil // the projects that were collected still go through the pipeline
+	}
 	if err != nil {
 		var driftErr *collector.SourceDriftError
 		if errors.As(err, &driftErr) {

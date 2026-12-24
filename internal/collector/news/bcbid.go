@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"regexp"
@@ -23,38 +25,90 @@ var bcbidLocationRe = regexp.MustCompile(`(?i)Location:\s*([^<\n]+)`)
 // bcbidClient bounds each feed request; http.DefaultClient has no timeout.
 var bcbidClient = &http.Client{Timeout: 30 * time.Second}
 
+const bcbidUserAgent = "groupscout-leadgen/1.0 (hotel group sales intelligence)"
+
+// CivicInfo BC answers two feed requests and then meets the next one within
+// about a minute with a Cloudflare challenge (HTTP 429), however the requests
+// are spaced. So a run reads two feeds, pauses, and reads two more. Bids stay
+// listed for weeks, so rotating through the feeds from run to run misses little.
+const (
+	bcbidFeedsPerRun = 4
+	bcbidBurst       = 2
+	bcbidBurstPause  = 90 * time.Second
+)
+
+// errBCBidBackOff means the site refused a request and wants no more for now.
+var errBCBidBackOff = errors.New("site is limiting requests")
+
 // BCBidCollector processes award notices from BC Bid and aggregators like CivicInfo BC.
 type BCBidCollector struct {
 	Verbose bool
 	RSSURLs []string
+
+	burstPause time.Duration
+	now        func() time.Time
 }
 
 // NewBCBidCollector returns a new BCBidCollector.
 func NewBCBidCollector(rssURLs []string) *BCBidCollector {
 	return &BCBidCollector{
-		RSSURLs: rssURLs,
+		RSSURLs:    rssURLs,
+		burstPause: bcbidBurstPause,
+		now:        time.Now,
 	}
 }
 
 // Name satisfies the collector.Collector interface.
 func (b *BCBidCollector) Name() string { return "bcbid" }
 
-// Collect satisfies the collector.Collector interface.
+// feedsForRun picks the feeds to read now. The starting feed moves on by one a
+// day, so runs up to bcbidFeedsPerRun days apart leave no feed out.
+func (b *BCBidCollector) feedsForRun() []string {
+	var urls []string
+	for _, u := range b.RSSURLs {
+		if u = strings.TrimSpace(u); u != "" {
+			urls = append(urls, u)
+		}
+	}
+	if len(urls) <= bcbidFeedsPerRun {
+		return urls
+	}
+	start := int(b.now().Unix()/86400) % len(urls)
+	return append(urls[start:len(urls):len(urls)], urls[:start]...)[:bcbidFeedsPerRun]
+}
+
+// Collect satisfies the collector.Collector interface. It returns a
+// *collector.PartialError along with the projects when some feeds were unread.
 func (b *BCBidCollector) Collect(ctx context.Context) ([]collector.RawProject, error) {
 	var allProjects []collector.RawProject
 	seen := make(map[string]bool)
 
 	// 1. Check for automated RSS feeds if enabled
-	for _, url := range b.RSSURLs {
-		if url == "" {
-			continue
+	feeds := b.feedsForRun()
+	var unread int
+	var firstErr error
+	for i, url := range feeds {
+		if i > 0 && i%bcbidBurst == 0 {
+			select {
+			case <-ctx.Done():
+				return allProjects, ctx.Err()
+			case <-time.After(b.burstPause):
+			}
 		}
 		if b.Verbose {
 			logger.Log.Info("fetching bcbid RSS", "url", url)
 		}
 		projects, err := b.fetchRSS(ctx, url)
 		if err != nil {
-			logger.Log.Error("failed to fetch bcbid RSS", "url", url, "error", err)
+			logger.Log.Warn("failed to fetch bcbid RSS", "url", url, "error", err)
+			if firstErr == nil {
+				firstErr = err
+			}
+			if errors.Is(err, errBCBidBackOff) {
+				unread += len(feeds) - i // leave the rest for a later run
+				break
+			}
+			unread++
 			continue
 		}
 		// A tender is often listed under several categories; keep the first copy.
@@ -84,6 +138,9 @@ func (b *BCBidCollector) Collect(ctx context.Context) ([]collector.RawProject, e
 		logger.Log.Info("no bcbid projects collected")
 	}
 
+	if unread > 0 {
+		return allProjects, &collector.PartialError{Unread: unread, Total: len(feeds), Unit: "feeds", Err: firstErr}
+	}
 	return allProjects, nil
 }
 
@@ -92,6 +149,7 @@ func (b *BCBidCollector) fetchRSS(ctx context.Context, url string) ([]collector.
 	if err != nil {
 		return nil, err
 	}
+	req.Header.Set("User-Agent", bcbidUserAgent)
 
 	resp, err := bcbidClient.Do(req)
 	if err != nil {
@@ -99,7 +157,11 @@ func (b *BCBidCollector) fetchRSS(ctx context.Context, url string) ([]collector.
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusTooManyRequests, http.StatusForbidden, http.StatusServiceUnavailable:
+		return nil, fmt.Errorf("%w: %s", errBCBidBackOff, resp.Status)
+	default:
 		return nil, fmt.Errorf("bad status: %s", resp.Status)
 	}
 
@@ -140,7 +202,8 @@ func (b *BCBidCollector) parseRSS(data []byte, sourceURL string) ([]collector.Ra
 		}
 
 		// CivicInfo RSS descriptions contain HTML; keep it for the Enricher.
-		desc := item.Description
+		// The live feeds escape it a second time inside CDATA ("&lt;br&gt;").
+		desc := html.UnescapeString(item.Description)
 		var location string
 		if m := bcbidLocationRe.FindStringSubmatch(desc); m != nil {
 			location = strings.TrimSpace(m[1]) + ", BC"
@@ -259,11 +322,12 @@ func (b *BCBidCollector) parseValue(v any) int64 {
 }
 
 func (b *BCBidCollector) parseDate(s string) time.Time {
+	s = strings.TrimSpace(s) // CivicInfo's pubDate ends with a space
 	if s == "" {
 		return time.Now()
 	}
-	// Try common formats
-	formats := []string{"2006-01-02", "Jan 02, 2006", "01/02/2006", time.RFC1123, time.RFC1123Z, time.RFC822, time.RFC822Z}
+	// Try common formats; the fourth is RFC 1123 with a one-digit day, "Tue, 8 Dec 2026".
+	formats := []string{"2006-01-02", "Jan 02, 2006", "01/02/2006", "Mon, 2 Jan 2006 15:04:05 MST", time.RFC1123, time.RFC1123Z, time.RFC822, time.RFC822Z}
 	for _, f := range formats {
 		if t, err := time.Parse(f, s); err == nil {
 			return t
