@@ -337,9 +337,14 @@ func (c *VCCCollector) isRelevant(title, category string) bool {
 		}
 	}
 
-	// If no explicit keep/drop, default to true for now to let Claude decide
-	return true
+	// Everything kept here goes straight to AI scoring, so drop what is clearly
+	// a public show, market or gala. Trade shows matched a keep word above.
+	return !vccPublicEventRe.MatchString(title)
 }
+
+// vccPublicEventRe matches words that, without any keep word, mark events local
+// visitors attend for the day: "BC Bike Show", "Circle Craft Holiday Market".
+var vccPublicEventRe = regexp.MustCompile(`\b(show|festival|market|sale|gala|fair)\b`)
 
 // vccDayMonthRe matches the "11 Jul" day/month pairs of the legacy .event-date markup.
 var vccDayMonthRe = regexp.MustCompile(`(\d{1,2})\s+([A-Za-z]{3})`)

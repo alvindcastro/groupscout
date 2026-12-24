@@ -59,6 +59,14 @@ var (
 	htmlTagRe = regexp.MustCompile(`<[^>]*>`)
 )
 
+// selfFilteredSources are collectors that already drop irrelevant items and
+// whose titles rarely contain a keyword ("PMWest 2026", "MiningTech North
+// America"). A pre-scorer skip is permanent, so their items always go on to AI
+// scoring.
+var selfFilteredSources = map[string]bool{
+	"vcc_events": true,
+}
+
 func compileKeywords(keywords []string) []*regexp.Regexp {
 	res := make([]*regexp.Regexp, len(keywords))
 	for i, kw := range keywords {
@@ -127,6 +135,11 @@ func (s *Scorer) Score(p collector.RawProject) (int, string) {
 			score -= 5
 			reasons = append(reasons, fmt.Sprintf("Deprioritized: %s", kw))
 		}
+	}
+
+	if selfFilteredSources[p.Source] && score < s.Threshold {
+		score = s.Threshold
+		reasons = append(reasons, "Source filters its own items")
 	}
 
 	reason := strings.Join(reasons, ", ")
