@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/alvindcastro/groupscout/internal/collector"
 	"github.com/alvindcastro/groupscout/internal/logger"
@@ -17,11 +18,20 @@ import (
 type NewsCollector struct {
 	RSSURL  string
 	Verbose bool
+	MaxAge  time.Duration // articles, and stories first reported, longer ago are dropped
+
+	now func() time.Time
 }
+
+// defaultNewsMaxAge is short because runs are at most three days apart: an older
+// article was either seen by an earlier run or is old news resurfacing in search.
+const defaultNewsMaxAge = 30 * 24 * time.Hour
 
 func NewNewsCollector(rssURL string) *NewsCollector {
 	return &NewsCollector{
 		RSSURL: rssURL,
+		MaxAge: defaultNewsMaxAge,
+		now:    time.Now,
 	}
 }
 
@@ -107,8 +117,11 @@ func (c *NewsCollector) Collect(ctx context.Context) ([]collector.RawProject, er
 		}
 	}
 
+	found := len(allProjects)
+	allProjects = c.recentStories(allProjects)
+
 	if c.Verbose {
-		logger.Log.Info("news collection complete", "count", len(allProjects))
+		logger.Log.Info("news collection complete", "count", len(allProjects), "dropped_old_or_repeat", found-len(allProjects))
 	}
 	return allProjects, nil
 }

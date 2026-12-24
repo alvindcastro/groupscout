@@ -75,6 +75,17 @@ const defaultBCBidRSSURLs = "https://www.civicinfo.bc.ca/rss/bids-bt.php?id=5," 
 	"https://www.civicinfo.bc.ca/rss/bids-bt.php?id=62," +
 	"https://www.civicinfo.bc.ca/rss/bids-bt.php?id=69"
 
+// defaultNewsRSSURLs are Google News searches for building work near the hotel.
+// Without when: the feed is mostly years-old articles. The collector keeps 30
+// days; asking for 60 lets it see that a story is older than its latest repeat.
+//
+//	"Richmond, B.C." construction
+//	"Metro Vancouver" (infrastructure OR construction) contract
+//	(YVR OR "Vancouver airport") (runway OR hangar OR "terminal expansion" OR "construction project")
+const defaultNewsRSSURLs = "https://news.google.com/rss/search?q=%22Richmond%2C+B.C.%22+construction+when%3A60d&hl=en-CA&gl=CA&ceid=CA:en," +
+	"https://news.google.com/rss/search?q=%22Metro+Vancouver%22+%28infrastructure+OR+construction%29+contract+when%3A60d&hl=en-CA&gl=CA&ceid=CA:en," +
+	"https://news.google.com/rss/search?q=%28YVR+OR+%22Vancouver+airport%22%29+%28runway+OR+hangar+OR+%22terminal+expansion%22+OR+%22construction+project%22%29+when%3A60d&hl=en-CA&gl=CA&ceid=CA:en"
+
 // Load reads config from environment variables, falling back to sensible defaults.
 // It also loads a .env file from the current directory if one exists — values in
 // the .env are only applied when the variable is not already set in the environment,
@@ -99,7 +110,7 @@ func Load() (*Config, error) {
 		BCBidEnabled:             getEnv("BCBID_ENABLED", "true") == "true",
 		BCBidRSSURL:              getEnv("BCBID_RSS_URL", defaultBCBidRSSURLs),
 		NewsEnabled:              os.Getenv("NEWS_ENABLED") == "true",
-		NewsRSSURL:               getEnv("NEWS_RSS_URL", "https://news.google.com/rss/search?q=%22Richmond+BC%22+construction+OR+%22Metro+Vancouver%22+infrastructure+contract+awarded+OR+%22YVR%22+expansion&hl=en-CA&gl=CA&ceid=CA:en"),
+		NewsRSSURL:               getEnv("NEWS_RSS_URL", defaultNewsRSSURLs),
 		AnnouncementsEnabled:     getEnv("ANNOUNCEMENTS_ENABLED", "true") == "true",
 		EventbriteEnabled:        getEnv("EVENTBRITE_ENABLED", "true") == "true",
 		EventbriteURL:            getEnv("EVENTBRITE_URL", "https://www.eventbrite.ca/d/canada--vancouver/professional-services--events/"),
