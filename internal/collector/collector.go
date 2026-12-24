@@ -23,6 +23,27 @@ func (e *SourceDriftError) Error() string {
 	return fmt.Sprintf("collector source URL drifted (HTTP %d): %s", e.StatusCode, e.URL)
 }
 
+// PartialError is returned together with the projects that were collected when a
+// Collector could read only some of its source, so callers can keep the projects
+// and still report the gap.
+type PartialError struct {
+	Unread int    // parts that could not be read
+	Total  int    // parts this run tried to read
+	Unit   string // what a part is, e.g. "feeds"
+	Err    error  // first failure
+}
+
+func (e *PartialError) Error() string {
+	return fmt.Sprintf("%s unread: %v", e.Summary(), e.Err)
+}
+
+func (e *PartialError) Unwrap() error { return e.Err }
+
+// Summary says how much was missed without the underlying error, "1 of 3 feeds".
+func (e *PartialError) Summary() string {
+	return fmt.Sprintf("%d of %d %s", e.Unread, e.Total, e.Unit)
+}
+
 // RawProject is the normalized output from any data source before enrichment.
 // Every Collector returns a slice of these.
 type RawProject struct {

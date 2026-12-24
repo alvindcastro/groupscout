@@ -114,7 +114,7 @@ paths:
                     example: "invalid x-api-key (HTTP 401)"
                   failed_collectors:
                     type: array
-                    description: Collectors whose source could not be read in this run. Omitted when all were read.
+                    description: Collectors whose source could not be read in this run, with how much was missed when only part was unread, e.g. "bcbid (2 of 4 feeds)". Omitted when all were read.
                     items:
                       type: string
         '401':

@@ -70,3 +70,31 @@ func TestEnricher_Run_ReportsFailures(t *testing.T) {
 		t.Fatalf("second Report = %+v, want 3 attempts, no failures, 1 failed collector", got)
 	}
 }
+
+func TestEnricher_Run_KeepsProjectsFromPartlyReadSource(t *testing.T) {
+	var stored []string
+	partial := &collector.PartialError{Unread: 2, Total: 4, Unit: "feeds", Err: errors.New("429")}
+	e := NewEnricher(
+		[]collector.Collector{reportCollector{
+			name:     "bcbid",
+			projects: []collector.RawProject{{Source: "bcbid", Title: "Richmond pump station", RawData: []byte("x")}},
+			err:      partial,
+		}},
+		&mockRawStore{
+			existsByHash: func(string) (bool, error) { return false, nil },
+			insert:       func(*collector.RawProject) error { return nil },
+		},
+		&mockAuditStore{store: func(storage.RawInput) (uuid.UUID, error) { return uuid.New(), nil }},
+		&mockLeadStore{insert: func(l *storage.Lead) error { stored = append(stored, l.Title); return nil }},
+		&mockAI{enrich: func(collector.RawProject) (*EnrichedLead, error) { return &EnrichedLead{PriorityScore: 7}, nil }},
+		NewScorer(1), 0, nil, nil, false, false,
+	)
+
+	n, err := e.Run(context.Background())
+	if err != nil || n != 1 || len(stored) != 1 {
+		t.Fatalf("Run = %d, %v; stored %v; want the one collected project stored", n, err, stored)
+	}
+	if got, want := e.Report().FailedCollectors, []string{"bcbid (2 of 4 feeds)"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("FailedCollectors = %v, want %v", got, want)
+	}
+}

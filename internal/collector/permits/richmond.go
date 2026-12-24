@@ -299,11 +299,19 @@ func isRelevant(rec permitRecord, minValue int64) bool {
 
 // toRawProject maps a permitRecord to the normalized collector.RawProject used by the pipeline.
 func toRawProject(rec permitRecord, rawData []byte) collector.RawProject {
+	title := fmt.Sprintf("%s — %s", rec.SubType, rec.Address)
+	location := rec.Address + ", Richmond BC"
+	if strings.TrimSpace(rec.Address) == "" {
+		// Give the reader something to look up rather than a blank address.
+		logger.Log.Warn("richmond permit has no address", "folder", rec.FolderNumber)
+		title = fmt.Sprintf("%s — permit %s (no address in report)", rec.SubType, rec.FolderNumber)
+		location = "Richmond BC"
+	}
 	return collector.RawProject{
 		Source:     "richmond_permits",
 		ExternalID: rec.FolderNumber,
-		Title:      fmt.Sprintf("%s — %s", rec.SubType, rec.Address),
-		Location:   rec.Address + ", Richmond BC",
+		Title:      title,
+		Location:   location,
 		Value:      rec.ValueCAD,
 		Description: fmt.Sprintf(
 			"Work: %s | Status: %s | Applicant: %s | Contractor: %s",

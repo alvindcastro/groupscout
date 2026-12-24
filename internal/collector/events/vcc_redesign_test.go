@@ -49,6 +49,10 @@ const (
 		</a></li>`
 )
 
+// vccLongCard has the Christmas market's cross-month dates under a title the
+// relevance filter keeps.
+var vccLongCard = strings.ReplaceAll(vccChristmasCard, "Vancouver Christmas Market", "Winter Science Congress")
+
 func vccPage(endpoint, cards string) string {
 	return fmt.Sprintf(`<html><body><section class="vcc-block vcc-events" data-endpoint="%s" data-per-page="12"><ul class="vcc-events__items">%s</ul></section></body></html>`, endpoint, cards)
 }
@@ -80,12 +84,12 @@ func newVCCSite(t *testing.T, pageCards string, endpointPages []string) (*VCCCol
 }
 
 func TestVCCCollector_ReadsEveryEndpointPage(t *testing.T) {
-	c, requests := newVCCSite(t, vccChristmasCard, []string{vccChristmasCard + vccRoundupCard, vccTabooCard})
+	c, requests := newVCCSite(t, vccLongCard, []string{vccLongCard + vccRoundupCard, vccTabooCard})
 
 	projects, err := c.Collect(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, []string{"page=1&per_page=48", "page=2&per_page=48"}, *requests)
-	require.Len(t, projects, 2, "the finished Christmas market must be dropped")
+	require.Len(t, projects, 2, "the finished congress must be dropped")
 
 	roundup := projects[0]
 	assert.Equal(t, "AME Roundup Conference 2027", roundup.Title)
@@ -101,7 +105,7 @@ func TestVCCCollector_ReadsEveryEndpointPage(t *testing.T) {
 
 // The site writes a range that crosses months differently from one within a month.
 func TestVCCCollector_KeepsEventsInProgress(t *testing.T) {
-	c, _ := newVCCSite(t, "", []string{vccChristmasCard + vccRoundupCard})
+	c, _ := newVCCSite(t, "", []string{vccLongCard + vccRoundupCard})
 
 	c.now = func() time.Time { return time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC) }
 	projects, err := c.Collect(context.Background())

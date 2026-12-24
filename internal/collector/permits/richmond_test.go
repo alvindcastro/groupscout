@@ -1,7 +1,9 @@
 package permits
 
 import (
+	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -240,4 +242,64 @@ func TestParseBBoxLayout(t *testing.T) {
 			t.Errorf("relevant permits = %v, want [26 014001 000 00 BB]", relevant)
 		}
 	})
+}
+
+// ── address column ───────────────────────────────────────────────────────────
+
+// Coordinates are from the Dec 13-19 2026 report, where the Apartment section's
+// address starts 20.3pt left of its header and used to be lost.
+func TestParseBBoxLayout_AddressColumn(t *testing.T) {
+	block := func(xMin, yMin, yMax float64, words ...string) string {
+		var sb strings.Builder
+		fmt.Fprintf(&sb, `<block xMin="%f" yMin="%f" xMax="%f" yMax="%f"><line>`, xMin, yMin, xMin+80, yMax)
+		for _, w := range words {
+			fmt.Fprintf(&sb, `<word xMin="%f">%s</word>`, xMin, w)
+		}
+		return sb.String() + `</line></block>`
+	}
+	page := func(addressX float64, address ...string) []byte {
+		return []byte(`<html><body><doc><page><flow>` +
+			block(38, 228, 239, "SUB_TYPE:", "Apartment") +
+			block(41, 241, 249, "FOLDER_NUMBER") + block(112, 241, 249, "WORK_PROPOSED") + block(178, 241, 249, "STATUS") +
+			block(228, 241, 249, "ISSUE_DATE") + block(278, 241, 249, "CONSTR_VALUE") + block(363, 241, 249, "FOLDER_NAME") +
+			block(485, 241, 249, "APPLICANT") + block(637, 241, 249, "CONTRACTOR") +
+			block(addressX, 254, 280, address...) +
+			block(44, 259, 276, "23", "034565", "000", "00", "B7") + block(233, 259, 276, "2026/12", "/15") +
+			block(112, 263, 272, "Foundation") + block(178, 263, 272, "Issued") + block(279, 263, 272, "$5,871,200.00") +
+			block(448, 263, 272, "Jane", "Example") + block(598, 259, 276, "Example", "Builders", "Ltd") +
+			`</flow></page></doc></body></html>`)
+	}
+
+	for _, x := range []float64{342.7, 336, 363, 372} {
+		records, err := parseBBoxLayout(page(x, "3420", "Ketcheson", "Court"))
+		if err != nil || len(records) != 1 {
+			t.Fatalf("x=%.1f: got %d records, err %v; want 1", x, len(records), err)
+		}
+		r := records[0]
+		if r.Address != "3420 Ketcheson Court" {
+			t.Errorf("x=%.1f: Address = %q", x, r.Address)
+		}
+		if r.ValueCAD != 5_871_200 || r.Applicant != "Jane Example" || r.Contractor != "Example Builders Ltd" {
+			t.Errorf("x=%.1f: other columns wrong: %+v", x, r)
+		}
+	}
+
+	// An address that contains a header label is still an address.
+	records, err := parseBBoxLayout(page(346, "6800", "McMillan", "Way", "-", "Change", "of", "Contractor"))
+	if err != nil || len(records) != 1 {
+		t.Fatalf("got %d records, err %v; want 1", len(records), err)
+	}
+	if r := records[0]; r.Address != "6800 McMillan Way - Change of Contractor" || r.Contractor != "Example Builders Ltd" {
+		t.Errorf("Address = %q, Contractor = %q", r.Address, r.Contractor)
+	}
+}
+
+func TestToRawProject_NoAddress(t *testing.T) {
+	p := toRawProject(permitRecord{SubType: "Apartment", FolderNumber: "23 034565 000 00 B7"}, nil)
+	if want := "Apartment — permit 23 034565 000 00 B7 (no address in report)"; p.Title != want {
+		t.Errorf("Title = %q, want %q", p.Title, want)
+	}
+	if p.Location != "Richmond BC" {
+		t.Errorf("Location = %q, want %q", p.Location, "Richmond BC")
+	}
 }

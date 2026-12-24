@@ -190,6 +190,21 @@ func TestVCCCollector_IsRelevant(t *testing.T) {
 		{"Vancouver Wedding Fair", "Exhibition", false},
 		{"Medical Congress", "Meeting", true},
 		{"Random Event", "Random Category", true}, // Default true
+
+		// Real listings; the site gives no category.
+		{"PMWest 2026", "", true},
+		{"MiningTech North America", "", true},
+		{"Tech Talent North", "", true},
+		{"Annual Economic Outlook Forum 2027 Presented by Scotiabank", "", true},
+		{"Pacific Seafood Trade Show", "", true},
+		{"Capital Markets Congress", "", true},
+		{"Vancouver Christmas Market", "", false},
+		{"Circle Craft Holiday Market 2026", "", false},
+		{"Vancouver Tattoo & Arts Festival", "", false},
+		{"BC Bike Show", "", false},
+		{"Outdoor Adventure & Travel Show", "", false},
+		{"Zwilling Factory Direct Sale 2026", "", false},
+		{"Capital Direct VGH+ Gala", "", false},
 	}
 
 	for _, tt := range tests {
